@@ -1,33 +1,24 @@
-console.log('GROQ_API_KEY exists?', !!process.env.GROQ_API_KEY);
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
-
-// Optional: debug line – remove later
-console.log('GROQ_API_KEY loaded?', process.env.GROQ_API_KEY ? 'YES' : 'NO');
 
 const express = require('express');
 const cors = require('cors');
 const Groq = require('groq-sdk');
 
-// rest of your code...
-
-
-
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY});
+const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static('../frontend'));
 
-// ---------- User Profile (rich, persistent) ----------
+// ---------- User Profile (in-memory demo state) ----------
 let userProfile = {
   id: 'demo-user',
   recoveryScore: 74,
   norwoodStage: 3,
-  // Vision metrics (last scan)
   lastMetrics: {
     follicle_density: 142,
     diameter_variance: 0.38,
@@ -41,8 +32,7 @@ let userProfile = {
   protocolAdherence: 89,
   alerts: [
     { type: 'warning', title: 'Recovery score declined 7 pts since last scan.', actionTab: 'plan' }
-  ],
-  // ... other fields (same as before)
+  ]
 };
 
 // ---------- Groq Reasoning Engine ----------
@@ -79,23 +69,20 @@ Return JSON only:
 
 // ---------- API: Receive vision metrics, run Groq reasoning, update profile ----------
 app.post('/api/vision/analyze', async (req, res) => {
-  const { metrics, imagePreview } = req.body; // metrics from client-side vision AI
+  const { metrics } = req.body; // metrics from client-side vision AI
   if (!metrics) return res.status(400).json({ error: 'Missing metrics' });
 
-  // Store metrics in history
   userProfile.history.unshift({
-    date: new Date().toISOString().slice(0,10),
+    date: new Date().toISOString().slice(0, 10),
     metrics: { ...metrics }
   });
   if (userProfile.history.length > 6) userProfile.history.pop();
 
-  // Run Groq reasoning
   const reasoning = await reasonWithGroq(metrics, {
     norwoodStage: userProfile.norwoodStage,
     protocolAdherence: userProfile.protocolAdherence
   });
 
-  // Update profile with reasoning output
   if (reasoning.newRecoveryScore) userProfile.recoveryScore = reasoning.newRecoveryScore;
   userProfile.lastMetrics = metrics;
   if (reasoning.escalate) {
@@ -116,7 +103,7 @@ app.post('/api/vision/analyze', async (req, res) => {
   });
 });
 
-// ---------- Chat endpoint (same as before, but includes updated metrics) ----------
+// ---------- Chat endpoint ----------
 app.post('/api/chat', async (req, res) => {
   const { message } = req.body;
   const systemPrompt = `You are HAIRTOOL AI. Latest scan metrics: density ${userProfile.lastMetrics.follicle_density}, miniaturization ${userProfile.lastMetrics.miniaturization_score}. Provide concise, evidence-based advice.`;
@@ -132,6 +119,10 @@ app.post('/api/chat', async (req, res) => {
 });
 
 app.get('/api/user/profile', (req, res) => res.json(userProfile));
-app.post('/api/user/reset', (req, res) => { /* reset logic */ res.json({ success: true }); });
+app.post('/api/user/reset', (req, res) => {
+  userProfile.alerts = [];
+  userProfile.history = [];
+  res.json({ success: true, profile: userProfile });
+});
 
 app.listen(PORT, () => console.log(`HAIRTOOL backend running on port ${PORT}`));
